@@ -10,6 +10,14 @@ Built in the browser, running on math, open to read.
 [![Live Gallery](https://img.shields.io/badge/▶_LIVE_GALLERY-FF1E1E?style=for-the-badge)](https://seven7949.github.io/creative-lab/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D1117?style=for-the-badge)](LICENSE)
 
+<br/><br/>
+
+<a href="https://seven7949.github.io/creative-lab/fractal-forge/">
+<img src="fractal-forge/demo.gif" width="90%" alt="Fractal Forge — live zoom into the Mandelbrot set" />
+</a>
+
+<sub>↑ Fractal Forge, live. <a href="fractal-forge/demo.mp4">full-quality MP4</a> · <a href="https://seven7949.github.io/creative-lab/fractal-forge/">try it yourself</a></sub>
+
 </div>
 
 ---
