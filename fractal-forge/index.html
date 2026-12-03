@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Fractal Forge — WebGL Mandelbrot / Julia Explorer</title>
+<style>
+  :root{
+    --red:#ff1e1e; --red-deep:#8b0000; --bg:#0a0a0c; --panel:rgba(12,12,14,.82);
+    --ink:#f4f4f5; --mut:#8a8a90; --line:rgba(255,30,30,.28);
+    --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--mono);overflow:hidden}
+  #gl{position:fixed;inset:0;width:100vw;height:100vh;display:block;cursor:grab}
+  #gl.drag{cursor:grabbing}
+  .panel{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 10px 40px rgba(0,0,0,.55)}
+  /* top-left title */
+  #brand{top:16px;left:16px;padding:12px 16px;letter-spacing:.14em}
+  #brand b{color:var(--red);font-weight:800;font-size:15px}
+  #brand span{display:block;color:var(--mut);font-size:9.5px;margin-top:4px;letter-spacing:.26em}
+  /* HUD bottom-left */
+  #hud{bottom:16px;left:16px;padding:12px 14px;font-size:11px;line-height:1.7;min-width:230px}
+  #hud .k{color:var(--mut)}
+  #hud .v{color:var(--red);float:right}
+  #hud .row{clear:both}
+  /* controls bottom-right */
+  #ctl{bottom:16px;right:16px;padding:12px 14px;font-size:10.5px;max-width:240px;color:var(--mut);line-height:1.8}
+  #ctl b{color:var(--ink)}
+  kbd{background:#1a1a1e;border:1px solid #2a2a30;border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--ink);font-size:10px}
+  /* palette strip top-right */
+  #pal{top:16px;right:16px;padding:10px 12px;display:flex;gap:7px;align-items:center}
+  #pal .sw{width:22px;height:22px;border-radius:6px;cursor:pointer;border:2px solid transparent;transition:transform .12s}
+  #pal .sw:hover{transform:scale(1.14)}
+  #pal .sw.on{border-color:#fff}
+  .btn{cursor:pointer;color:var(--ink);background:#141418;border:1px solid var(--line);border-radius:7px;
+    padding:5px 10px;font-family:var(--mono);font-size:10px;letter-spacing:.08em;transition:.15s}
+  .btn:hover{background:var(--red-deep);border-color:var(--red)}
+  .btn.on{background:var(--red);border-color:var(--red);color:#111}
+  #bar{position:fixed;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:8px}
+  #toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);background:var(--red);color:#111;
+    font-size:11px;font-weight:700;letter-spacing:.1em;padding:8px 16px;border-radius:8px;opacity:0;
+    transition:opacity .3s;pointer-events:none}
+  #toast.show{opacity:1}
+  @media (max-width:620px){#ctl{display:none}#brand span{display:none}}
+  #err{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--red)}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="brand" class="panel"><b>FRACTAL&nbsp;FORGE</b><span>WEBGL · ESCAPE-TIME EXPLORER</span></div>
+
+<div id="bar">
+  <div class="btn" id="bJulia">JULIA&nbsp;[J]</div>
+  <div class="btn on" id="bAnim">PALETTE&nbsp;FLOW&nbsp;[SPACE]</div>
+  <div class="btn" id="bReset">RESET&nbsp;[R]</div>
+  <div class="btn" id="bSave">SAVE&nbsp;PNG&nbsp;[S]</div>
+</div>
+
+<div id="pal" class="panel"></div>
+
+<div id="hud" class="panel">
+  <div class="row"><span class="k">re</span><span class="v" id="hRe">—</span></div>
+  <div class="row"><span class="k">im</span><span class="v" id="hIm">—</span></div>
+  <div class="row"><span class="k">zoom</span><span class="v" id="hZoom">—</span></div>
+  <div class="row"><span class="k">iter</span><span class="v" id="hIter">—</span></div>
+  <div class="row"><span class="k">mode</span><span class="v" id="hMode">—</span></div>
+  <div class="row"><span class="k">fps</span><span class="v" id="hFps">—</span></div>
+</div>
+
+<div id="ctl" class="panel">
+  <b>drag</b> pan · <b>scroll</b> zoom to cursor<br/>
+  <b>J</b> julia (then drag to sculpt its seed)<br/>
+  <b>1–6</b> palettes · <b>Space</b> flow · <b>S</b> save · <b>R</b> reset<br/>
+  coordinates live in the URL — copy it to share a view.
+</div>
+
+<div id="toast"></div>
+<div id="err" class="panel"></div>
+
+<script>
+const cvs = document.getElementById('gl');
+const gl = cvs.getContext('webgl', {preserveDrawingBuffer:true, antialias:false})
+        || cvs.getContext('experimental-webgl', {preserveDrawingBuffer:true});
+if(!gl){ fail('WebGL is not available in this browser.'); }
+
+function fail(msg){
+  const e=document.getElementById('err');
+  e.style.display='grid'; e.innerHTML='<div><b>'+msg+'</b></div>';
+}
+
+/* ---------- shaders ---------- */
+const VERT = `
+attribute vec2 p; void main(){ gl_Position = vec4(p,0.0,1.0); }`;
+
+const FRAG = `
+precision highp float;
+uniform vec2  u_res;
+uniform vec2  u_center;
+uniform float u_scale;      // vertical half-height in complex plane
+uniform float u_iter;
+uniform float u_time;
+uniform float u_pal;        // palette index
+uniform float u_anim;       // palette flow amount
+uniform float u_julia;      // 0 mandelbrot, 1 julia
+uniform vec2  u_jc;         // julia seed
+
+// IQ cosine palette
+vec3 pal(float t, vec3 a, vec3 b, vec3 c, vec3 d){ return a + b*cos(6.28318*(c*t+d)); }
+
+vec3 palette(float t){
+  t = fract(t);
+  int id = int(u_pal + 0.5);
+  if(id==0) return pal(t, vec3(.5), vec3(.5), vec3(1.,.8,.6), vec3(0.,.1,.2));      // ember (red/gold)
+  if(id==1) return pal(t, vec3(.1,.0,.0), vec3(.9,.2,.15), vec3(1.,1.,1.), vec3(0.,.25,.5)); // blood
+  if(id==2) return pal(t, vec3(.5), vec3(.5), vec3(1.), vec3(0.,.33,.67));          // spectrum
+  if(id==3) return pal(t, vec3(.2,.1,.3), vec3(.6,.3,.5), vec3(1.,1.,.5), vec3(.0,.1,.2)); // magma
+  if(id==4) return pal(t, vec3(.0), vec3(.6,.7,1.), vec3(1.), vec3(0.,.1,.2));      // ice
+  return pal(t, vec3(.5), vec3(.5), vec3(2.,1.,0.), vec3(.5,.2,.25));               // neon
+}
+
+void main(){
+  float asp = u_res.x / u_res.y;
+  vec2 uv = (gl_FragCoord.xy / u_res - 0.5);
+  vec2 c0 = vec2(uv.x*asp, uv.y) * (2.0*u_scale) + u_center;
+
+  vec2 z, c;
+  if(u_julia > 0.5){ z = c0; c = u_jc; } else { z = vec2(0.0); c = c0; }
+
+  float n = 0.0;
+  float esc = 0.0;
+  const float BAIL = 256.0;
+  for(int i=0;i<2000;i++){
+    if(float(i) >= u_iter) break;
+    z = vec2(z.x*z.x - z.y*z.y, 2.0*z.x*z.y) + c;
+    float m2 = dot(z,z);
+    if(m2 > BAIL){ esc = m2; n = float(i); break; }
+    n = float(i);
+  }
+
+  if(esc == 0.0){ gl_FragColor = vec4(0.02,0.01,0.015,1.0); return; } // inside set
+
+  // smooth (continuous) iteration count
+  float sn = n + 1.0 - log(log(sqrt(esc)))/log(2.0);
+  float t = sn / u_iter;
+  t = sqrt(t);                       // perceptual spread
+  t = t*3.0 + u_anim*u_time*0.05;    // palette flow
+  vec3 col = palette(t);
+  col = pow(col, vec3(0.85));        // slight lift
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+/* ---------- gl setup ---------- */
+let prog, uni={};
+if(gl){
+  const sh=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){fail('Shader error: '+gl.getShaderInfoLog(s));}
+    return s;};
+  prog=gl.createProgram();
+  gl.attachShader(prog,sh(gl.VERTEX_SHADER,VERT));
+  gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FRAG));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1, 3,-1, -1,3]),gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(prog,'p'); gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  ['u_res','u_center','u_scale','u_iter','u_time','u_pal','u_anim','u_julia','u_jc']
+    .forEach(n=>uni[n]=gl.getUniformLocation(prog,n));
+}
+
+/* ---------- state ---------- */
+const state = { cx:-0.75, cy:0.0, scale:1.4, pal:0, anim:1, julia:0, jcx:-0.70176, jcy:-0.3842 };
+const PAL_COLORS = ['#ff8a3d','#ff1e1e','#59c3ff','#c060ff','#7fd4ff','#ffd23d'];
+const PAL_NAMES  = ['EMBER','BLOOD','SPECTRUM','MAGMA','ICE','NEON'];
+
+function iterCount(){ return Math.min(2000, Math.floor(120 + 70*Math.max(0,-Math.log2(state.scale)))); }
+
+/* ---------- url hash ---------- */
+function writeHash(){
+  const h=`#${state.cx.toFixed(14)},${state.cy.toFixed(14)},${state.scale.toExponential(6)},${state.pal},${state.julia},${state.jcx.toFixed(6)},${state.jcy.toFixed(6)}`;
+  history.replaceState(null,'',h);
+}
+function readHash(){
+  const m=location.hash.slice(1).split(',');
+  if(m.length>=4){ state.cx=+m[0];state.cy=+m[1];state.scale=+m[2];state.pal=+m[3]||0;
+    state.julia=+m[4]||0; if(m.length>=7){state.jcx=+m[5];state.jcy=+m[6];} }
+}
+readHash();
+
+/* ---------- render ---------- */
+let dpr=Math.min(window.devicePixelRatio||1,2);
+function resize(){ dpr=Math.min(window.devicePixelRatio||1,2);
+  cvs.width=Math.floor(innerWidth*dpr); cvs.height=Math.floor(innerHeight*dpr);
+  if(gl) gl.viewport(0,0,cvs.width,cvs.height); }
+addEventListener('resize',resize); resize();
+
+let t0=performance.now(), frames=0, lastFps=t0, fps=0;
+function frame(now){
+  if(gl){
+    const it=iterCount();
+    gl.uniform2f(uni.u_res,cvs.width,cvs.height);
+    gl.uniform2f(uni.u_center,state.cx,state.cy);
+    gl.uniform1f(uni.u_scale,state.scale);
+    gl.uniform1f(uni.u_iter,it);
+    gl.uniform1f(uni.u_time,(now-t0)/1000);
+    gl.uniform1f(uni.u_pal,state.pal);
+    gl.uniform1f(uni.u_anim,state.anim);
+    gl.uniform1f(uni.u_julia,state.julia);
+    gl.uniform2f(uni.u_jc,state.jcx,state.jcy);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    // hud
+    hRe.textContent=state.cx.toFixed(12); hIm.textContent=state.cy.toFixed(12);
+    hZoom.textContent=(1.4/state.scale).toExponential(2)+'×';
+    hIter.textContent=it; hMode.textContent=state.julia?'JULIA':'MANDELBROT';
+    frames++; if(now-lastFps>500){fps=Math.round(frames*1000/(now-lastFps));frames=0;lastFps=now;hFps.textContent=fps;}
+  }
+  requestAnimationFrame(frame);
+}
+if(gl) requestAnimationFrame(frame);
+
+/* ---------- interaction ---------- */
+let dragging=false, moved=false, lx=0, ly=0;
+function toComplex(px,py){
+  const asp=cvs.width/cvs.height;
+  const nx=(px*dpr/cvs.width-0.5), ny=(0.5-py*dpr/cvs.height);
+  return [nx*asp*2*state.scale+state.cx, ny*2*state.scale+state.cy];
+}
+cvs.addEventListener('mousedown',e=>{dragging=true;moved=false;lx=e.clientX;ly=e.clientY;cvs.classList.add('drag');});
+addEventListener('mouseup',()=>{if(dragging){dragging=false;cvs.classList.remove('drag');writeHash();}});
+addEventListener('mousemove',e=>{
+  if(!dragging)return; moved=true;
+  const asp=cvs.width/cvs.height;
+  const dx=(e.clientX-lx)*dpr/cvs.width, dy=(e.clientY-ly)*dpr/cvs.height;
+  if(state.julia && e.shiftKey){ // shift-drag sculpts julia seed
+    state.jcx+=dx*2*state.scale*asp; state.jcy-=dy*2*state.scale;
+  }else{
+    state.cx-=dx*2*state.scale*asp; state.cy+=dy*2*state.scale;
+  }
+  lx=e.clientX; ly=e.clientY;
+});
+cvs.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const [mx,my]=toComplex(e.clientX,e.clientY);
+  const f=Math.pow(1.0015,e.deltaY);
+  state.scale*=f;
+  // keep cursor point fixed
+  const [nx,ny]=toComplex(e.clientX,e.clientY);
+  state.cx+=mx-nx; state.cy+=my-ny;
+  state.scale=Math.max(1e-7,Math.min(state.scale,3));
+  writeHash();
+},{passive:false});
+
+/* julia seed follows mouse while hovering in J-pick mode */
+cvs.addEventListener('mousemove',e=>{
+  if(state.julia===1 && pickJulia && !dragging){
+    const [a,b]=toComplex(e.clientX,e.clientY); state.jcx=a; state.jcy=b;
+  }
+});
+let pickJulia=false;
+
+/* ---------- controls ---------- */
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1300);}
+
+function buildPalette(){
+  const p=document.getElementById('pal');
+  PAL_COLORS.forEach((c,i)=>{const d=document.createElement('div');d.className='sw'+(i===state.pal?' on':'');
+    d.style.background=c;d.title=PAL_NAMES[i];d.onclick=()=>{state.pal=i;syncPal();writeHash();toast(PAL_NAMES[i]);};p.appendChild(d);});
+}
+function syncPal(){document.querySelectorAll('#pal .sw').forEach((s,i)=>s.classList.toggle('on',i===state.pal));}
+buildPalette();
+
+const bJulia=document.getElementById('bJulia');
+const bAnim=document.getElementById('bAnim');
+bJulia.onclick=()=>{
+  state.julia=state.julia?0:1; bJulia.classList.toggle('on',!!state.julia);
+  if(state.julia){
+    // reframe so the Julia set is always visible, keep a pleasing default seed
+    state.cx=0; state.cy=0; state.scale=1.5;
+    if(Math.abs(state.jcx+0.70176)<1e-9 && Math.abs(state.jcy+0.3842)<1e-9){/* keep */}
+    pickJulia=true; toast('JULIA — move to sculpt, click to lock');
+  } else {
+    // return to a framed Mandelbrot view
+    state.cx=-0.75; state.cy=0; state.scale=1.4; pickJulia=false;
+  }
+  writeHash();
+};
+cvs.addEventListener('click',()=>{ if(state.julia && pickJulia && !moved){ pickJulia=false; toast('seed locked'); writeHash(); }});
+bAnim.onclick=()=>{state.anim=state.anim?0:1;bAnim.classList.toggle('on',!!state.anim);};
+document.getElementById('bReset').onclick=()=>{Object.assign(state,{cx:-0.75,cy:0,scale:1.4});writeHash();toast('reset');};
+document.getElementById('bSave').onclick=savePNG;
+
+function savePNG(){
+  const a=document.createElement('a');
+  a.download='fractal-forge-'+Date.now()+'.png';
+  a.href=cvs.toDataURL('image/png'); a.click(); toast('saved png');
+}
+
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='j')bJulia.click();
+  else if(k===' '){e.preventDefault();bAnim.click();}
+  else if(k==='r')document.getElementById('bReset').click();
+  else if(k==='s')savePNG();
+  else if(k>='1'&&k<='6'){state.pal=+k-1;syncPal();writeHash();toast(PAL_NAMES[+k-1]);}
+});
+bJulia.classList.toggle('on',!!state.julia);
+syncPal();
+</script>
+</body>
+</html>
