@@ -27,8 +27,8 @@ Built in the browser, running on math, open to read.
 | | Piece | What it is | Stack | Status |
 |---|---|---|---|---|
 | 🌀 | **[Fractal Forge](https://seven7949.github.io/creative-lab/fractal-forge/)** | WebGL escape-time explorer — infinite zoom into the Mandelbrot & Julia sets, smooth continuous coloring, six cosine palettes, live seed-sculpting, shareable coordinates | WebGL · GLSL | **Live** |
+| 🏜️ | **[Pixel Dunes](https://seven7949.github.io/creative-lab/pixel-dunes/)** | Generative sunset rendered as a living dot matrix — parallax dunes, a glowing sun, a rover with a pulsing beacon, and the code that paints it | Canvas · Halftone | **Live** |
 | ⣿ | Generative Fields | Flow fields & particle systems — noise-driven agents, seed-based so every reload differs | Canvas · Noise | In progress |
-| ▦ | Pixel Engine | Image→pixel & dithering tool with retro palettes | Canvas · Dithering | Planned |
 
 ## Fractal Forge
 
@@ -58,6 +58,14 @@ A single self-contained HTML file — no build step, no dependencies. The fracta
 | `R` | Reset view |
 
 > Deep zoom is bounded by 32-bit float precision in the shader (~1e-6). Perturbation-based deep zoom is a planned upgrade.
+
+## Pixel Dunes
+
+<p align="center">
+<a href="https://seven7949.github.io/creative-lab/pixel-dunes/"><img src="pixel-dunes/demo.gif" width="90%" alt="Pixel Dunes — generative dot-matrix sunset" /></a>
+</p>
+
+A generative scene painted entirely through a **halftone dot matrix**. The sky, sun, parallax dunes and a little rover are drawn to an offscreen buffer each frame, then resampled onto a grid of dots whose size tracks local brightness — the signature "it's made of dots" look. The on-screen code panel shows the kind of routine that paints it, with a live HUD. No assets, no dependencies; it's all math on a canvas.
 
 ## Run locally
 

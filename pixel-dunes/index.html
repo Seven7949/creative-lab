@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Pixel Dunes — generative dot-matrix scene</title>
+<style>
+  html,body{margin:0;height:100%;background:#070708;overflow:hidden}
+  #c{display:block;width:100vw;height:100vh;object-fit:contain;image-rendering:auto}
+</style>
+</head>
+<body>
+<canvas id="c" width="960" height="540"></canvas>
+<script>
+const cv=document.getElementById('c'), g=cv.getContext('2d');
+const W=960,H=540, SCENE_H=360, CODE_Y=SCENE_H;
+
+// offscreen scene buffer
+const sc=document.createElement('canvas'); sc.width=W; sc.height=SCENE_H;
+const sg=sc.getContext('2d',{willReadFrequently:true});
+
+// ---------- precomputed elements ----------
+const R=(s=>()=>((s=s*16807%2147483647)/2147483647))(99991);
+const stars=[]; for(let i=0;i<90;i++) stars.push({x:R()*W,y:R()*SCENE_H*0.62,b:0.3+R()*0.7,ph:R()*6.28,tw:0.5+R()*2});
+const dust=[]; for(let i=0;i<120;i++) dust.push({x:R()*W,y:SCENE_H*0.45+R()*SCENE_H*0.5,sp:6+R()*22,r:0.6+R()*1.4,b:0.2+R()*0.5});
+
+// dune layers: crest colour + shadow colour, back→front (nearer = warmer/brighter)
+const DUNES=[
+  {base:0.54, crest:[196,96,70],  shade:[78,30,36],  amp:[22,10,6],  fr:[0.004,0.011,0.021], sp:3},
+  {base:0.64, crest:[214,112,66], shade:[64,24,28],  amp:[30,14,7],  fr:[0.003,0.009,0.019], sp:6},
+  {base:0.76, crest:[232,132,72], shade:[46,16,20],  amp:[40,18,9],  fr:[0.0025,0.008,0.017], sp:10},
+  {base:0.90, crest:[246,158,86], shade:[26,10,12],  amp:[34,16,8],  fr:[0.002,0.007,0.015], sp:16},
+];
+function duneY(d,x,t){
+  let y=d.base*SCENE_H;
+  y+=d.amp[0]*Math.sin(x*d.fr[0]+t*0.00018*d.sp+ d.base*3);
+  y+=d.amp[1]*Math.sin(x*d.fr[1]-t*0.00011*d.sp);
+  y+=d.amp[2]*Math.sin(x*d.fr[2]+t*0.00022*d.sp);
+  return y;
+}
+
+function drawScene(t){
+  // sky — bright sunset
+  const sky=sg.createLinearGradient(0,0,0,SCENE_H);
+  sky.addColorStop(0,'#3a0d14'); sky.addColorStop(0.30,'#8f2417');
+  sky.addColorStop(0.52,'#d9541c'); sky.addColorStop(0.66,'#f6881f');
+  sky.addColorStop(0.74,'#ffb347'); sky.addColorStop(0.80,'#7a2a12');
+  sg.fillStyle=sky; sg.fillRect(0,0,W,SCENE_H);
+  // sun — large, luminous
+  const sx=W*0.5, sy=SCENE_H*0.56, sr=58;
+  const glow=sg.createRadialGradient(sx,sy,4,sx,sy,sr*4.0);
+  glow.addColorStop(0,'rgba(255,245,210,1)'); glow.addColorStop(0.16,'rgba(255,196,96,0.95)');
+  glow.addColorStop(0.46,'rgba(240,110,40,0.5)'); glow.addColorStop(1,'rgba(240,110,40,0)');
+  sg.fillStyle=glow; sg.beginPath(); sg.arc(sx,sy,sr*4.0,0,7); sg.fill();
+  sg.fillStyle='rgba(255,248,224,1)'; sg.beginPath(); sg.arc(sx,sy,sr,0,7); sg.fill();
+  // stars
+  for(const s of stars){ if(s.y>sy-30) continue;
+    const a=s.b*(0.5+0.5*Math.sin(t*0.001*s.tw+s.ph));
+    sg.fillStyle='rgba(255,236,214,'+a.toFixed(3)+')'; sg.fillRect(s.x,s.y,1.6,1.6); }
+  // dunes back→front, each lit crest→shadow
+  for(const d of DUNES){
+    const top=d.base*SCENE_H-(d.amp[0]+d.amp[1]+d.amp[2])-2;
+    const grd=sg.createLinearGradient(0,top,0,SCENE_H);
+    grd.addColorStop(0,'rgb('+d.crest[0]+','+d.crest[1]+','+d.crest[2]+')');
+    grd.addColorStop(0.5,'rgb('+Math.round((d.crest[0]+d.shade[0])/2)+','+Math.round((d.crest[1]+d.shade[1])/2)+','+Math.round((d.crest[2]+d.shade[2])/2)+')');
+    grd.addColorStop(1,'rgb('+d.shade[0]+','+d.shade[1]+','+d.shade[2]+')');
+    sg.beginPath(); sg.moveTo(0,SCENE_H);
+    for(let x=0;x<=W;x+=4){ sg.lineTo(x,duneY(d,x,t)); }
+    sg.lineTo(W,SCENE_H); sg.closePath();
+    sg.fillStyle=grd; sg.fill();
+    // bright rim on crest
+    sg.strokeStyle='rgba(255,210,150,0.5)'; sg.lineWidth=1.4;
+    sg.beginPath(); for(let x=0;x<=W;x+=4){const y=duneY(d,x,t); x===0?sg.moveTo(x,y):sg.lineTo(x,y);} sg.stroke();
+  }
+  // dust motes
+  for(const p of dust){ p.x+=p.sp*0.016; if(p.x>W+4)p.x=-4;
+    sg.fillStyle='rgba(255,180,120,'+(p.b*0.5).toFixed(3)+')'; sg.fillRect(p.x,p.y,p.r,p.r); }
+  // rover on the front dune
+  const front=DUNES[3]; const rx=W*0.30 + 14*Math.sin(t*0.0002);
+  const ry=duneY(front, rx, t)-1;
+  drawRoverImpl(sg, rx, ry, t);
+}
+
+function drawRoverImpl(ctx,x,y,t){
+  ctx.save(); ctx.translate(x,y);
+  const bob=Math.sin(t*0.004)*0.6; ctx.translate(0,bob);
+  // shadow
+  ctx.fillStyle='rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(0,2,16,3,0,0,7); ctx.fill();
+  // wheels
+  ctx.fillStyle='#120406';
+  for(const wx of [-10,0,10]){ ctx.beginPath(); ctx.arc(wx,-3,3.6,0,7); ctx.fill(); }
+  ctx.fillStyle='#3a1210';
+  for(const wx of [-10,0,10]){ ctx.beginPath(); ctx.arc(wx,-3,1.6,0,7); ctx.fill(); }
+  // body
+  ctx.fillStyle='#d9d2c4'; ctx.fillRect(-12,-12,24,8);
+  ctx.fillStyle='#b8b0a0'; ctx.fillRect(-12,-8,24,2);
+  // solar panel
+  ctx.fillStyle='#17243a'; ctx.fillRect(-11,-16,22,4);
+  ctx.strokeStyle='#2d4a6a'; ctx.lineWidth=0.5;
+  for(let i=-11;i<=11;i+=4){ctx.beginPath();ctx.moveTo(i,-16);ctx.lineTo(i,-12);ctx.stroke();}
+  // mast + beacon
+  ctx.strokeStyle='#cfc8bb'; ctx.lineWidth=1.4; ctx.beginPath(); ctx.moveTo(8,-12); ctx.lineTo(10,-24); ctx.stroke();
+  const pulse=0.55+0.45*Math.sin(t*0.006);
+  ctx.fillStyle='rgba(255,40,40,'+pulse.toFixed(2)+')';
+  ctx.beginPath(); ctx.arc(10,-25,2.4,0,7); ctx.fill();
+  ctx.fillStyle='rgba(255,120,120,'+(pulse).toFixed(2)+')'; ctx.beginPath(); ctx.arc(10,-25,1,0,7); ctx.fill();
+  ctx.restore();
+}
+
+// ---------- halftone dot renderer ----------
+const CELL=7;
+function renderDots(t){
+  drawScene(t);
+  const img=sg.getImageData(0,0,W,SCENE_H).data;
+  g.fillStyle='#070708'; g.fillRect(0,0,W,SCENE_H);
+  const half=CELL/2;
+  for(let gy=0; gy<SCENE_H; gy+=CELL){
+    for(let gx=0; gx<W; gx+=CELL){
+      const sx=Math.min(W-1,gx+ (half|0)), sy=Math.min(SCENE_H-1,gy+(half|0));
+      const i=(sy*W+sx)*4;
+      const r=img[i],gg=img[i+1],b=img[i+2];
+      const L=(0.299*r+0.587*gg+0.114*b)/255;
+      if(L<0.025) continue;
+      const rad=half*(0.42+0.72*Math.pow(L,0.7));
+      g.fillStyle='rgb('+r+','+gg+','+b+')';
+      g.beginPath(); g.arc(gx+half,gy+half,rad,0,6.283); g.fill();
+    }
+  }
+}
+
+// ---------- code panel ----------
+const KW=new Set(['def','for','in','return','if','self','import','as','np','while','and']);
+const CODE=[
+  ['# paint the dune field through a dot matrix','c'],
+  ['def dunes(self, t):','d'],
+  ['    sky = grad(RED_DEEP, EMBER, t)','n'],
+  ['    for d in self.layers:','k'],
+  ['        y = d.base + sum(a*sin(x*f + t*d.sp)','k'],
+  ['                        for a, f in d.waves)','n'],
+  ['        fill(poly(x, y), d.col)','n'],
+  ['    rover.drive(x=0.30*W, beacon=pulse(t))','n'],
+  ['    return halftone(buf, cell=7)','k'],
+];
+let hi=0, hiT=0;
+function drawCode(t){
+  g.fillStyle='#0b0b0e'; g.fillRect(0,CODE_Y,W,H-CODE_Y);
+  g.fillStyle='#111116'; g.fillRect(0,CODE_Y,W,24);
+  g.font='12px ui-monospace,Menlo,Consolas,monospace'; g.textBaseline='middle';
+  // header
+  g.fillStyle='#8a8a90'; g.fillText('dunes.py',14,CODE_Y+12);
+  g.fillStyle='#ff1e1e'; g.beginPath(); g.arc(W-150,CODE_Y+12,3,0,7); g.fill();
+  g.fillStyle='#8a8a90'; g.fillText('running · 30 fps',W-138,CODE_Y+12);
+  // lines
+  if(t-hiT>900){hi=(hi+1)%CODE.length;hiT=t;}
+  const top=CODE_Y+34, lh=15.2;
+  for(let i=0;i<CODE.length;i++){
+    const ly=top+i*lh;
+    if(i===hi){ g.fillStyle='rgba(255,30,30,0.10)'; g.fillRect(40,ly-7,W-48,lh); }
+    g.fillStyle='#3a3a42'; g.textAlign='right'; g.fillText(String(420+i),34,ly); g.textAlign='left';
+    drawTokens(CODE[i], 48, ly);
+  }
+}
+function drawTokens(line, x, y){
+  const [text,kind]=line;
+  if(kind==='c'){ g.fillStyle='#55555f'; g.fillText(text,x,y); return; }
+  let cx=x; const parts=text.split(/(\s+|[(),=.:*+])/);
+  for(const p of parts){ if(p==='') continue;
+    let col='#d6d6db';
+    if(KW.has(p.trim())) col='#ff5a4d';
+    else if(/^[0-9.]+$/.test(p)) col='#5fb3ff';
+    else if(/^(RED_DEEP|EMBER|W)$/.test(p)) col='#ffb23d';
+    else if(/[(),=.:*+]/.test(p)) col='#7a7a84';
+    g.fillStyle=col; g.fillText(p,cx,y); cx+=g.measureText(p).width;
+  }
+}
+
+// ---------- HUD over scene ----------
+function drawHUD(t){
+  g.textBaseline='alphabetic';
+  // timer top-right
+  g.font='12px ui-monospace,monospace'; g.fillStyle='#d6d6db';
+  g.textAlign='right';
+  g.fillStyle='#ff1e1e'; g.beginPath(); g.arc(W-96,14,3,0,7); g.fill();
+  g.fillStyle='#d6d6db'; g.fillText('t '+(t/1000).toFixed(2)+'s',W-14,18);
+  g.textAlign='left';
+  // handle + chips bottom-left of scene
+  g.font='bold 12px ui-monospace,monospace'; g.fillStyle='#f4f4f5';
+  g.fillText('@seven7949',16,SCENE_H-40);
+  const chips=[['sunset','#ff9a3d'],['dust '+ (120),'#8a8a90'],['rover +0.6°','#ff5a4d']];
+  let cx=16; g.font='10px ui-monospace,monospace';
+  for(const [txt,col] of chips){
+    const w=g.measureText(txt).width+16;
+    g.fillStyle='rgba(10,10,12,0.5)'; roundRect(cx,SCENE_H-30,w,16,4); g.fill();
+    g.strokeStyle='rgba(255,30,30,0.25)'; g.lineWidth=1; roundRect(cx,SCENE_H-30,w,16,4); g.stroke();
+    g.fillStyle=col; g.fillText(txt,cx+8,SCENE_H-19); cx+=w+7;
+  }
+}
+function roundRect(x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
+
+let t0=performance.now();
+function loop(now){
+  const t=now-t0;
+  renderDots(t);
+  drawHUD(t);
+  drawCode(t);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
