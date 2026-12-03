@@ -27,7 +27,7 @@ Built in the browser, running on math, open to read.
 | | Piece | What it is | Stack | Status |
 |---|---|---|---|---|
 | 🌀 | **[Fractal Forge](https://seven7949.github.io/creative-lab/fractal-forge/)** | WebGL escape-time explorer — infinite zoom into the Mandelbrot & Julia sets, smooth continuous coloring, six cosine palettes, live seed-sculpting, shareable coordinates | WebGL · GLSL | **Live** |
-| 🏜️ | **[Pixel Dunes](https://seven7949.github.io/creative-lab/pixel-dunes/)** | Generative sunset rendered as a living dot matrix — parallax dunes, a glowing sun, a rover with a pulsing beacon, and the code that paints it | Canvas · Halftone | **Live** |
+| 🏜️ | **[Pixel Dunes](https://seven7949.github.io/creative-lab/pixel-dunes/)** | A full day in a loop — sunrise, noon, sunset & night cycling through a living dot matrix, with a travelling sun & moon, colour-morphing sky, parallax dunes, a rover, and the code that paints it | Canvas · Halftone | **Live** |
 | ⣿ | Generative Fields | Flow fields & particle systems — noise-driven agents, seed-based so every reload differs | Canvas · Noise | In progress |
 
 ## Fractal Forge
@@ -65,7 +65,7 @@ A single self-contained HTML file — no build step, no dependencies. The fracta
 <a href="https://seven7949.github.io/creative-lab/pixel-dunes/"><img src="pixel-dunes/demo.gif" width="90%" alt="Pixel Dunes — generative dot-matrix sunset" /></a>
 </p>
 
-A generative scene painted entirely through a **halftone dot matrix**. The sky, sun, parallax dunes and a little rover are drawn to an offscreen buffer each frame, then resampled onto a grid of dots whose size tracks local brightness — the signature "it's made of dots" look. The on-screen code panel shows the kind of routine that paints it, with a live HUD. No assets, no dependencies; it's all math on a canvas.
+A generative scene that runs an entire **day in a ~9-second loop** — sunrise to morning to noon to golden hour to sunset to dusk to a starlit night and back. The sky colour morphs through hand-tuned keyframes, the **sun arcs across and sets** while a **crescent moon** rises opposite, stars fade in at dusk, the dunes light and darken, and the rover flicks on a headlight after dark. The whole thing is drawn to an offscreen buffer each frame, then resampled onto a grid of **dots whose size tracks local brightness** — the signature "it's made of dots" look — with a live code panel and HUD clock. No assets, no dependencies; all math on a canvas.
 
 ## Run locally
 
